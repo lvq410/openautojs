@@ -51,6 +51,7 @@ import org.autojs.autojs.Pref
 import org.openautojs.autojs.R
 import org.autojs.autojs.autojs.AutoJs
 import org.autojs.autojs.external.foreground.ForegroundService
+import org.autojs.autojs.vnc.VncService
 import org.autojs.autojs.timing.TimedTaskScheduler
 import org.autojs.autojs.ui.build.ProjectConfigActivity
 import org.autojs.autojs.ui.build.ProjectConfigActivity_
@@ -113,6 +114,14 @@ class MainActivity : FragmentActivity() {
 
         if (Pref.isForegroundServiceEnabled()) ForegroundService.start(this)
         else ForegroundService.stop(this)
+
+        //VNC 服务随应用启动恢复。
+        //注意 VncService.start 内部会检查截屏权限：进程刚重建时权限通常已失效
+        //（MediaProjection 绑定在进程上），此时 start 返回 false，开关会由抽屉里的
+        //定时对齐逻辑弹回，不会留下"开关开着但没服务"的僵尸状态。
+        if (Pref.isVncServerEnabled() && !VncService.start(this)) {
+            Pref.setVncServerEnabled(false)
+        }
 
         if (Pref.isFloatingMenuShown() && !FloatyWindowManger.isCircularMenuShowing()) {
             if (DrawOverlaysPermission.isCanDrawOverlays(this)) FloatyWindowManger.showCircularMenu()

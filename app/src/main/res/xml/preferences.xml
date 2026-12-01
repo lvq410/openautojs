@@ -47,6 +47,34 @@
             android:title="@string/text_guard_mode"/>
     </PreferenceCategory>
 
+    <!--
+        VNC 远程控制设置。
+        开关本身在侧边栏抽屉里（与其他"服务"类开关放在一起），
+        这里放的是连接参数：密码、监听端口。
+    -->
+    <PreferenceCategory
+        android:layout="@layout/preference_category_custom"
+        android:title="@string/text_vnc_settings">
+
+        <EditTextPreference
+            android:key="@string/key_vnc_password"
+            android:layout="@layout/preference_custom"
+            android:summary="@string/summary_vnc_password"
+            android:title="@string/text_vnc_password"/>
+
+        <EditTextPreference
+            android:key="@string/key_vnc_port"
+            android:layout="@layout/preference_custom"
+            android:summary="@string/summary_vnc_port"
+            android:title="@string/text_vnc_port"/>
+
+        <Preference
+            android:key="vnc_jpeg_quality"
+            android:layout="@layout/preference_custom"
+            android:summary="@string/summary_vnc_jpeg_quality"
+            android:title="@string/text_vnc_jpeg_quality"/>
+    </PreferenceCategory>
+
     <PreferenceCategory
         android:layout="@layout/preference_category_custom"
         android:title="@string/text_edit">

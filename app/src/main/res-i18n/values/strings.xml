@@ -29,6 +29,13 @@
     <string name="key_use_volume_control_record" translatable="false">key_use_volume_control_record</string>
     <string name="key_guard_mode" translatable="false">key_guard_mode</string>
 
+    <!-- VNC 服务器配置项。key_* 一律 translatable=false，只作 SharedPreferences 的键名 -->
+    <string name="key_vnc_server" translatable="false">key_vnc_server</string>
+    <string name="key_vnc_password" translatable="false">key_vnc_password</string>
+    <string name="key_vnc_port" translatable="false">key_vnc_port</string>
+    <string name="key_vnc_jpeg_quality" translatable="false">key_vnc_jpeg_quality</string>
+    <string name="key_vnc_slice_count" translatable="false">key_vnc_slice_count</string>
+
     <string name="default_value_script_dir_path" translatable="false">/脚本/</string>
     <string name="text_android_job" translatable="false">AndroidJob</string>
     <string name="text_alarm_manager" translatable="false">AlarmManager</string>
@@ -442,6 +449,30 @@
     <string name="foreground_notification_channel_name">前台服务通知</string>
     <string name="foreground_notification_title">Lvt4AJs保持运行中</string>
     <string name="foreground_notification_text">点击进入主界面</string>
+
+    <!-- VNC 服务器 -->
+    <string name="text_vnc_server">VNC 远程控制</string>
+    <string name="vnc_notification_channel_name">VNC 服务通知</string>
+    <string name="vnc_notification_title">VNC 服务运行中</string>
+    <string name="vnc_notification_text">连接地址 %1$s</string>
+    <string name="vnc_need_screen_capture">需要先授予截屏权限</string>
+    <string name="vnc_started">VNC 已启动：%1$s</string>
+    <string name="vnc_start_failed">VNC 启动失败，端口可能被占用</string>
+    <string name="text_vnc_password">连接密码</string>
+    <string name="text_vnc_password_hint">客户端连接时需要输入的密码</string>
+    <string name="text_vnc_address">连接地址</string>
+    <string name="text_vnc_config">VNC 连接设置</string>
+    <string name="text_vnc_port">监听端口</string>
+    <string name="vnc_password_required">密码不能为空</string>
+    <string name="vnc_port_invalid">端口需在 1024~65535 之间</string>
+    <string name="vnc_config_takes_effect_after_restart">设置已保存，重启 VNC 服务后生效</string>
+
+    <!-- 设置页里的 VNC 分组 -->
+    <string name="text_vnc_settings">VNC 远程控制</string>
+    <string name="summary_vnc_password">客户端连接时需要输入的密码</string>
+    <string name="summary_vnc_port">默认 5900。修改后需重启侧边栏的 VNC 开关才生效</string>
+    <string name="text_vnc_jpeg_quality">画质（JPEG 质量）</string>
+    <string name="summary_vnc_jpeg_quality">当前 %1$d。越低越省带宽但画质越差，范围 10~95</string>
     <string name="text_run_on_other_broadcast">其他事件(广播)</string>
     <string name="text_broadcast_action">广播Action</string>
     <string name="text_run_on_boot">开机时</string>

@@ -166,6 +166,22 @@ android {
 
 }
 
+/**
+ * kapt 配置。
+ *
+ * correctErrorTypes=true：让 kapt 在注解处理器遇到的类型无法解析时生成占位类型，
+ * 而不是直接产出非法的 stub。
+ *
+ * 背景：本项目用 AndroidAnnotations 处理 Kotlin 类上的 @EViewGroup / @ViewById 等注解。
+ * kapt 在生成 Java stub 时，曾把这些注解的默认值写成 `value = null`
+ * （如 `@ViewById(value = null)`），而 @ViewById.value 是 int，javac 随即报
+ * "<空值>无法转换为int"，整个 :app:kaptCommonDebugKotlin 失败。
+ * 该配置是 Kotlin 官方针对此类"注解处理器看不到类型"问题的推荐解法。
+ */
+kapt {
+    correctErrorTypes = true
+}
+
 dependencies {
 
     implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")

@@ -485,6 +485,15 @@
         <service android:name="org.autojs.autojs.external.foreground.ForegroundService" />
         <service android:name="org.autojs.autojs.external.ScriptExecutionIntentService" />
 
+        <!--
+            VNC 远程控制服务。
+            不声明 exported/intent-filter，默认 exported=false，只能由本应用内部启动，
+            避免其他应用直接拉起它。网络访问由服务内部的 ServerSocket 提供，与 exported 无关。
+            未声明 foregroundServiceType：本项目 targetSdk=26，该属性是 API 29+ 才引入的，
+            声明了反而在不同系统版本上行为不一致，故与现有 ForegroundService 保持一致。
+        -->
+        <service android:name="org.autojs.autojs.vnc.VncService" />
+
         <activity android:name="org.autojs.autojs.external.tasker.TaskPrefEditActivity_" />
         <activity android:name="org.autojs.autojs.ui.log.LogActivity_"/>
         <activity-alias

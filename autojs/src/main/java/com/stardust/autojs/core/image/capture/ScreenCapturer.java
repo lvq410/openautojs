@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -19,6 +20,7 @@ import android.os.Looper;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
+import com.stardust.autojs.core.image.ImageWrapper;
 import com.stardust.util.ScreenMetrics;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -121,6 +123,92 @@ public class ScreenCapturer {
             }
         }
         return latestImage;
+    }
+
+    /**
+     * 取最新帧并立即拷贝成 Bitmap，全程持有本对象的锁。
+     *
+     * 与 {@link #capture()} 的区别在于「所有权」：capture() 把 Image 交给调用方，
+     * 但该 Image 仍归 mCachedImage 管理，任何一次后续的
+     * capture()/checkAlive()/probeLivenessByBlink()/release() 都会把它关掉。
+     * 所以 capture() 的调用方必须在锁外尽快把像素拷贝出来（Images.captureScreen 就是这么做的），
+     * 一旦有其他线程并发取帧，拷贝过程中的 Image 就可能被提前 close。
+     *
+     * 本方法把「取帧 + 拷贝」压进同一个同步块，调用方拿到的 Bitmap 是独立副本，
+     * 与 mCachedImage 的所有权无关，因此可以跨线程安全并发（典型用途：VNC 服务器与脚本
+     * 同时消费同一个 MediaProjection 的画面）。
+     *
+     * 注意：无新帧时返回 null。VirtualDisplay 只在源屏幕重新合成时产帧，
+     * 画面静止期间持续返回 null 属正常现象，调用方应沿用上一帧。
+     *
+     * @return 屏幕画面的独立副本；无新帧或投影不可用时返回 null
+     */
+    @Nullable
+    public synchronized Bitmap captureBitmapCopy() {
+        if (!mAvailable || mImageReader == null) {
+            return null;
+        }
+        try {
+            //先用 acquireLatestImage 拿最新帧。它会自动丢弃队列里更旧的帧，
+            //所以不需要额外排空——如果这里改成循环排空，反而会把仅有的新帧也丢掉。
+            Image image = mImageReader.acquireLatestImage();
+            if (image == null) {
+                return null;
+            }
+            //注意：这里不把 image 存进 mCachedImage。VNC 只借这一帧做一次拷贝，
+            //存进缓存会让脚本侧误以为这是它的帧，且下次 releaseLastFrame 会关掉
+            //别人正在用的 Image。
+            try {
+                Bitmap bmp = ImageWrapper.toBitmap(image);
+                mLastVncFrameTime = System.currentTimeMillis();
+                return bmp;
+            } finally {
+                //自己借的帧自己关，不影响 mCachedImage 的所有权
+                image.close();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 最近一次 VNC 取帧成功的时间，仅用于诊断 */
+    private volatile long mLastVncFrameTime = 0;
+
+    public long getLastVncFrameTime() {
+        return mLastVncFrameTime;
+    }
+
+    /**
+     * 强制取一帧：画面静止（VirtualDisplay 不产帧）时，主动推一下屏幕触发重新合成再取。
+     *
+     * 用途：VNC 客户端刚连上时会立刻请求首帧，若此时屏幕恰好静止，
+     * 普通的 captureBitmapCopy() 拿不到任何东西，客户端就会一直黑屏
+     * 直到下次有变化——而客户端往往在此之前就超时重连了。
+     *
+     * 实现复用 probeLivenessByBlink()：它通过挪动 1px 悬浮窗强制源屏幕重新合成，
+     * 副作用极小（1 像素位移，肉眼不可见），是仓库里已有的成熟做法。
+     *
+     * 注意：这个方法有约 100~800ms 的阻塞（等新帧），只能在"确实拿不到帧"时用，
+     * 不能放进高频路径。
+     *
+     * @return 新帧的独立副本；无法取到时返回 null
+     */
+    @Nullable
+    public synchronized Bitmap captureBitmapCopyForcingComposition() {
+        if (!mAvailable || mImageReader == null) {
+            return null;
+        }
+        try {
+            Image img = probeLivenessByBlink();
+            if (img == null) {
+                return null;
+            }
+            //probeLivenessByBlink 已把 img 存入 mCachedImage，这里只借用做拷贝，
+            //不能 close（否则脚本侧拿到的就是失效对象）
+            return ImageWrapper.toBitmap(img);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**

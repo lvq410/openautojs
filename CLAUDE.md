@@ -317,6 +317,27 @@ native crash（SIGSEGV 等）无法被 Java 的 `UncaughtExceptionHandler` 捕�
 - **影响范围**: 所有 UI 模式脚本（不限于 window 模式），修复了通用的 Activity 被系统回收时的清理问题
 - **文件**: `autojs/.../execution/ScriptExecuteActivity.kt`
 
+### VNC 远程控制（内置 VNC Server）
+
+- **背景**: 之前靠 droidVNC-NG 远程看手机，有两个绕不过的问题：① 它和本应用各自持有 MediaProjection，谁后申请谁把前一个顶掉，脚本跑着跑着截图就失效；② 脚本执行期间无法从 PC 观察它的运行状态
+- **根治思路**: Android 14+ 限制**一个 MediaProjection 只能创建一次 VirtualDisplay**，所以 VNC 不能再自建第二个，只能复用 `ScreenCapturer` 的那个。一旦共用就是同一个投影，**物理上不可能再互抢**——痛点被架构性消除，而非靠协调规避
+- **为什么不引 native**: droidVNC-NG 用 `libdroidvnc-ng.so`（libvncserver + TurboJPEG）。libvncserver 是 GPL-2.0，与本项目 GPLv3 不兼容，且需维护 4 个 ABI
+- **协议实现**（RFB 3.8 的务实子集，无外部依赖）:
+  - 认证：VNC Authentication（DES challenge-response）。**坑**：VNC 对密钥位序约定与常规相反，每个字节要先镜像 bit 再当 DES 密钥，否则密码永远对不上
+  - 编码优先级 **Tight > Hextile > Raw**，按客户端 SetEncodings 自动选择
+  - Tight 只实现 Fill + JPEG 两个子类型，**不需要 zlib 流**（zlib 仅 BasicCompression 子类型使用）；JPEG 直接调 `Bitmap.compress`（底层是系统 libjpeg-turbo）
+  - **必须真正遵守 SetPixelFormat**：实测 RealVNC Viewer 会请求 8bpp，若无视该请求仍按 32bpp 发送，客户端解析错乱会立刻断开重连
+  - **必须支持"无变化"的响应**：RFB 是请求-响应模型，客户端发一帧请求后只等不重发。画面静止时若服务端静默丢弃，客户端会超时重连（实测 RealVNC Viewer 2.4 秒后重置）。做法是挂起超时后回一个**零矩形的空更新**
+  - **差分传输**：只发与上一帧不同的行条带。实测整屏 32bpp 需 2.4MB，而"只有状态栏变化"时仅 94KB
+- **配置**: 密码/端口/画质在「设置」页的「VNC 远程控制」分组；开关在侧边栏（下方只展示 `IP:端口`，不可点）
+- **截屏权限**: 打开开关时申请（此时 App 在前台）。不能在 `VncService` 里申请——后台启动授权 Activity 会被系统拦截
+- **文件**:
+  - `app/.../vnc/`：`VncService`（前台服务）、`VncServer`（监听）、`RfbConnection`（握手/消息循环/推帧）、`RfbConstants`、`RfbDes`（DES 认证）、`TightEncoder`（Tight Fill+JPEG）、`HextileEncoder`、`RemoteInputInjector`（无障碍输入注入）
+  - `autojs/.../ScreenCapturer.java`：新增 `captureBitmapCopy()`（锁内取帧+拷贝，避免与脚本并发时 Image 被提前 close）、`captureBitmapCopyForcingComposition()`（画面静止时用 BlinkProbe 强制出帧）
+  - `Pref.java`、`preferences.xml`、`SettingsActivity.java`、`strings.xml`、`DrawerPage.kt`、`MainActivity.kt`、`AndroidManifest.xml`
+- **远端输入**: 走无障碍 `dispatchGesture`，不需要 root。点击/滑动/BACK/HOME 均支持；**不支持流式拖拽**（无障碍只能一次性提交整段手势），表现为"松手后一次性滑动"
+- **配套 kapt 修复**: 新增 VNC 代码触发了 kapt 全量重跑，暴露出 AndroidAnnotations 注解在 Kotlin 类上被生成为 `value = null` 的 stub 问题，已加 `kapt { correctErrorTypes = true }`（见 `app/build.gradle.kts`）
+
 ## 已知待修复问题
 
 原「其他 app 获取截屏权限后脚本状态异常」已解决（见上文本地修复记录第 8 条）。

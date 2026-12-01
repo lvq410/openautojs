@@ -201,6 +201,84 @@ public class Pref {
         return def().getBoolean(getString(R.string.key_foreground_servie), false);
     }
 
+    // ==================== VNC 服务器配置 ====================
+    // 这几项都允许用户在抽屉里改，故 key 走资源字符串（与其他可配置项一致）
+
+    /** VNC 服务开关。仅记录用户意愿，实际服务由 VncService 启停 */
+    public static boolean isVncServerEnabled() {
+        return def().getBoolean(getString(R.string.key_vnc_server), false);
+    }
+
+    public static void setVncServerEnabled(boolean enabled) {
+        def().edit().putBoolean(getString(R.string.key_vnc_server), enabled).apply();
+    }
+
+    /**
+     * VNC 连接密码。
+     *
+     * 默认值给一个非空串：VNC 的 DES 认证对空密码会生成全 0 密钥，
+     * 属于 DES 弱密钥，部分 JCE 实现会直接抛 InvalidKeyException 导致认证永远失败。
+     */
+    public static String getVncPassword() {
+        return def().getString(getString(R.string.key_vnc_password), "autojs");
+    }
+
+    public static void setVncPassword(String password) {
+        def().edit().putString(getString(R.string.key_vnc_password),
+                password == null ? "" : password).apply();
+    }
+
+    /**
+     * VNC 监听端口，默认 5900（VNC 标准端口）。
+     *
+     * 注意这里用 String 存取而不是 int：设置页的端口配置项是 EditTextPreference，
+     * 它固定按 String 写入 SharedPreferences。若这里用 getInt 读，
+     * 用户在设置页改过端口后会抛 ClassCastException（存的是 String、读的是 int）。
+     * 统一用 String 存储，读取时解析，就能同时兼容设置页和代码写入两条路径。
+     */
+    public static int getVncPort() {
+        String value = def().getString(getString(R.string.key_vnc_port), null);
+        if (value == null) {
+            return 5900;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            //值被写坏（手动改了 prefs 之类），退回默认端口而不是崩溃
+            return 5900;
+        }
+    }
+
+    public static void setVncPort(int port) {
+        //与 EditTextPreference 的存储类型保持一致，见 getVncPort 的说明
+        def().edit().putString(getString(R.string.key_vnc_port), String.valueOf(port)).apply();
+    }
+
+    /**
+     * JPEG 质量（10~95）。
+     * 默认 60 是画质与带宽的折中：1280x2772 整屏约 200~300KB/帧，局域网很流畅。
+     */
+    public static int getVncJpegQuality() {
+        return def().getInt(getString(R.string.key_vnc_jpeg_quality), 60);
+    }
+
+    public static void setVncJpegQuality(int quality) {
+        def().edit().putInt(getString(R.string.key_vnc_jpeg_quality), quality).apply();
+    }
+
+    /**
+     * 每帧切成几条横条分别做 JPEG 编码。
+     * 切条的作用是摊薄单次压缩的耗时，避免整屏一次性压缩造成卡顿。
+     * 值越大单条越快但总开销略增，4~8 是合理区间。
+     */
+    public static int getVncSliceCount() {
+        return def().getInt(getString(R.string.key_vnc_slice_count), 6);
+    }
+
+    public static void setVncSliceCount(int count) {
+        def().edit().putInt(getString(R.string.key_vnc_slice_count), count).apply();
+    }
+
     public static void setCode(String value) {
         def().edit().putString("user_code", value).apply();
     }

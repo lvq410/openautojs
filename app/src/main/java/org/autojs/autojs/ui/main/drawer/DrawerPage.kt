@@ -68,6 +68,7 @@ import org.autojs.autojs.ui.compose.widget.MyAlertDialog1
 import org.autojs.autojs.ui.compose.widget.MyIcon
 import org.autojs.autojs.ui.floating.FloatyWindowManger
 import org.autojs.autojs.ui.settings.SettingsActivity_
+import org.autojs.autojs.vnc.VncService
 import org.joda.time.DateTimeZone
 import org.joda.time.Instant
 import org.openautojs.autojs.R
@@ -110,6 +111,7 @@ fun DrawerPage(modifier: Modifier) {
             ForegroundServiceSwitch()
             UsageStatsPermissionSwitch()
             ScreenCaptureHeldSwitch()
+            VncServerSwitch()
 
             Text(text = stringResource(id = R.string.text_script_record))
             FloatingWindowSwitch()
@@ -320,6 +322,8 @@ fun exitCompletely(context: Context) {
     if (context is Activity) context.finish()
     FloatyWindowManger.hideCircularMenu()
     ForegroundService.stop(context)
+    //完全退出时一并关掉 VNC：否则端口还在监听，但截屏权限随进程消失，连上也只会看到黑屏
+    VncService.stop(context)
     context.stopService(Intent(context, FloatyService::class.java))
     AutoJs.getInstance().scriptEngineService.stopAll()
 }
@@ -766,6 +770,114 @@ private fun ScreenCaptureHeldSwitch() {
             } else {
                 requester.releaseScreenCapture()
                 held = requester.isScreenCaptureHeld
+            }
+        }
+    )
+}
+
+/**
+ * VNC 远程控制开关。
+ *
+ * 打开时若尚未持有截屏权限，会先弹系统的截屏授权框。
+ * 这一步不可省略：VNC 必须复用 openautojs 全局共享的 ScreenCapturer——Android 14+ 限制
+ * 一个 MediaProjection 只能创建一个 VirtualDisplay，无法另起一个独立投影。
+ * 复用的直接好处是 VNC 与脚本共用同一份投影，**不再互相抢占截屏权限**。
+ *
+ * 权限申请放在这里（App 前台）而不是 VncService 里，因为后台启动授权 Activity 会被系统拦截。
+ */
+@Composable
+private fun VncServerSwitch() {
+    val context = LocalContext.current
+    val requester = AutoJs.getInstance().screenCaptureRequester
+    var enabled by remember { mutableStateOf(Pref.isVncServerEnabled()) }
+    //授权与服务启动都是异步的，期间禁用开关，避免连点导致重复弹窗
+    var busy by remember { mutableStateOf(false) }
+    //开关下方展示可连接地址，省去用户自己去查 IP
+    var address by remember { mutableStateOf("") }
+
+    //服务可能因端口被占用、截屏权限被其他应用抢走等原因自行停止，
+    //那条路径无法通知 UI，故抽屉可见期间定期对齐真实状态。
+    //注意：Android 14+ 下真的出现"被抢"时，MediaProjection 已失效，此处只负责把开关弹回，
+    //不自动重试——重新申请权限会弹窗，必须由用户主动触发。
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            if (!busy) {
+                if (VncService.isRunning()) {
+                    val ip = WifiTool.getWifiAddress(context)
+                    address = "${ip ?: "?"}:${Pref.getVncPort()}"
+                } else if (enabled) {
+                    enabled = false
+                    Pref.setVncServerEnabled(false)
+                    address = ""
+                }
+            }
+        }
+    }
+
+    SwitchItem(
+        icon = {
+            MyIcon(
+                Icons.Default.Settings,
+                contentDescription = null
+            )
+        },
+        text = {
+            //纯展示：连接地址只是给用户看的信息，不做点击入口。
+            //密码/端口等配置统一放到「设置」页的 VNC 分组里——
+            //抽屉里的文字看起来不像可点，把配置藏在这里没人会发现。
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(text = stringResource(id = R.string.text_vnc_server))
+                if (address.isNotEmpty()) {
+                    Text(
+                        text = address,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        },
+        checked = enabled,
+        onCheckedChange = { checked ->
+            if (!busy) {
+                if (checked) {
+                    busy = true
+                    //启动服务并同步 UI 状态。抽成局部 lambda 供两条分支复用
+                    val doStart = {
+                        if (VncService.start(context)) {
+                            Pref.setVncServerEnabled(true)
+                            enabled = true
+                            val ip = WifiTool.getWifiAddress(context)
+                            address = "${ip ?: "?"}:${Pref.getVncPort()}"
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.vnc_started, address),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            Toast.makeText(context, R.string.vnc_start_failed, Toast.LENGTH_SHORT).show()
+                        }
+                        busy = false
+                    }
+                    if (VncService.hasScreenCapture()) {
+                        //已持有权限（例如脚本正在截图），直接复用，无需再弹窗
+                        doStart()
+                    } else {
+                        requester.requestScreenCaptureForUi { granted ->
+                            if (granted) {
+                                doStart()
+                            } else {
+                                Toast.makeText(context, R.string.vnc_need_screen_capture, Toast.LENGTH_SHORT).show()
+                                busy = false
+                            }
+                        }
+                    }
+                } else {
+                    VncService.stop(context)
+                    Pref.setVncServerEnabled(false)
+                    enabled = false
+                    address = ""
+                }
             }
         }
     )
