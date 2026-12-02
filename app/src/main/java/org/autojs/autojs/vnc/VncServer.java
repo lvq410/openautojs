@@ -179,6 +179,14 @@ public class VncServer {
         return mRunning;
     }
 
+    /**
+     * 当前使用的截屏器。
+     * 供 VncService 做健康检查（判断投影是否被释放/抢占），不供外部持有。
+     */
+    public ScreenCapturer getCapturer() {
+        return mCapturer;
+    }
+
     public int getPort() {
         return mPort;
     }

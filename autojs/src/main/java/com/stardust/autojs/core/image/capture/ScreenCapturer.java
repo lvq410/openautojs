@@ -179,6 +179,26 @@ public class ScreenCapturer {
     }
 
     /**
+     * 投影当前是否仍然可用。
+     *
+     * 只读 mAvailable 这个 volatile 字段，开销可忽略，可被脚本高频调用。
+     *
+     * 与 {@link #checkAlive()} 的区别：后者会排空缓冲区并阻塞等待新帧（最长 2 秒），
+     * 用于"确实还要继续截图、必须确认能拿到帧"的场景；本方法只反映"投影有没有被
+     * stop 掉"——MediaProjection 被其他应用抢占或用户主动释放时，onStop 回调会把
+     * mAvailable 置 false，据此就能判断，无需真的去取一帧。
+     *
+     * 典型用途：脚本定时做保活检查时，判断 VNC/截图是否还活着。
+     */
+    public boolean isAvailable() {
+        //只读 mAvailable：它是 volatile，release()/onStop 回调都会先把它置 false，
+        //是"投影是否已被释放"的可靠信号。
+        //不去读 mImageReader——那个字段非 volatile，跨线程读可能拿到过期引用，
+        //而 mAvailable 为 true 时它必然非 null（两者在构造/刷新里同步赋值）。
+        return mAvailable;
+    }
+
+    /**
      * 强制取一帧：画面静止（VirtualDisplay 不产帧）时，主动推一下屏幕触发重新合成再取。
      *
      * 用途：VNC 客户端刚连上时会立刻请求首帧，若此时屏幕恰好静止，

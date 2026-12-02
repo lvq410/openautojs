@@ -338,6 +338,37 @@ native crash（SIGSEGV 等）无法被 Java 的 `UncaughtExceptionHandler` 捕�
 - **远端输入**: 走无障碍 `dispatchGesture`，不需要 root。点击/滑动/BACK/HOME 均支持；**不支持流式拖拽**（无障碍只能一次性提交整段手势），表现为"松手后一次性滑动"
 - **配套 kapt 修复**: 新增 VNC 代码触发了 kapt 全量重跑，暴露出 AndroidAnnotations 注解在 Kotlin 类上被生成为 `value = null` 的 stub 问题，已加 `kapt { correctErrorTypes = true }`（见 `app/build.gradle.kts`）
 
+### androidx.core 降级到 1.8.0（修复老设备上元素查找死锁）
+
+- **现象**: 在 Android 9 的老设备（实测小米 Max 3）上，几乎所有无障碍元素查找都会**永久卡死**：
+  `text('xx').findOne(10000)`、`selector().xxx.find()`、`selector().find().get(0)`、
+  `textMatches(...).findOnce()`、`common.allWidgets()` —— 传入的超时参数也不生效。
+  脚本从此卡住不动，日志停在那一步。同一台设备上布局分析（悬浮窗里的布局范围分析）却完全正常。
+- **不是无障碍本身的问题**: `find()` 只要 20ms、`col.size()` 0ms、`getParameterTypes()` 11ms，
+  说明读取节点树和大部分反射都很快。只有**把 `UiObject` 实例交给 JS**时才卡。
+- **根因**（逐层实测定位，每步都有数据支撑）:
+  1. `UiObject extends AccessibilityNodeInfoCompat`（AndroidX）
+  2. Rhino 把 Java 对象交给 JS 时会用 `JavaMembers.reflect()` 反射遍历该类的**所有方法**
+  3. 遍历中对每个方法调 `getReturnType()` —— 就是这一步卡死（`getParameterTypes()` 只要 11ms，唯独它不行）
+  4. 二分定位到第 61 个方法：`AccessibilityNodeInfoCompat.getExtraRenderingInfo()`
+  5. 它的返回类型是 `android.view.accessibility.AccessibilityNodeInfo$ExtraRenderingInfo`，
+     这是 **Android 14 (API 34) 才有的框架类**
+  6. Android 9 设备上该类不存在，`getReturnType()` 解析时在 ART 层死锁（不是抛异常，是永久阻塞）
+- **为什么 AutoX.js 6 没这个问题**: 核对过 1.8.0 与 1.9.0 的 class 文件——
+  `getExtraRenderingInfo` / `ExtraRenderingInfo` 是 **androidx.core 1.9.0 新增**的，1.8.0 没有。
+  AutoX.js 6.5.8 用的正是 1.8.0，所以在同一台设备上跑了很久都没事。
+- **修复**: 把依赖钉回 1.8.0。`app/build.gradle.kts` 加
+  `configurations.all { resolutionStrategy { force("androidx.core:core:1.8.0") } }`，
+  `apkbuilder/build.gradle.kts` 里的 `core-ktx` 版本也改为 1.8.0。
+  用 `force` 是因为多个模块各自声明了 core 依赖，Gradle 默认取最高版本，改一处不生效。
+- **影响面评估**: 1.9.0 相对 1.8.0 只多了 26 个类（`LocaleManagerCompat`、`IntentSanitizer`、
+  `UriMatcherCompat`、`TypefaceCompat*` 等），经检查本项目**一个都没用到**，降级无副作用。
+- **验证**: 降级后同一台设备上 `col.get(0)` 从死锁变为 0ms、
+  `textMatches(/结束运行/).findOne()` 67ms、遍历 30 个元素读 text 44ms。
+- **排查方法留档**: 这类"某台设备上特定操作永久卡死"的问题，用 debug 接口
+  `POST /api/exec` 在手机上跑带超时的探针 + `Thread.getAllStackTraces()` 抓栈最有效。
+  逐步二分（先确认哪类操作卡 → 再确认是不是反射 → 再逐个方法试）比盲猜快得多。
+
 ## 已知待修复问题
 
 原「其他 app 获取截屏权限后脚本状态异常」已解决（见上文本地修复记录第 8 条）。

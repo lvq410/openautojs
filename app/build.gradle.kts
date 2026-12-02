@@ -26,6 +26,23 @@ if (propFile.exists()) {
 //        force("com.android.support:support-v4:${SupportLibVersion}")
 //    }
 //}
+//强制把 androidx.core 钉在 1.8.0。
+//
+//1.9.0 的 AccessibilityNodeInfoCompat 新增 getExtraRenderingInfo()，返回类型是
+//android.view.accessibility.AccessibilityNodeInfo$ExtraRenderingInfo（Android 14 才有的框架类）。
+//在 Android 9/10 设备上，Rhino 的 JavaMembers 反射遍历该类方法时会对这个返回类型调
+//getReturnType()，系统解析不到类后死锁 —— 所有元素查找（text().findOnce()、
+//selector().find().get(0)）都会永久卡住。实测小米 Max 3 (Android 9) 必现。
+//AutoX.js 6.5.8 用的是 1.8.0，所以没这个问题。
+//这里用 force 是因为 apkbuilder/paddleocr 等多个模块各自声明了 core 依赖，
+//Gradle 默认取最高版本，只在某一处改版本不生效。
+configurations.all {
+    resolutionStrategy {
+        force("androidx.core:core:1.8.0")
+        force("androidx.core:core-ktx:1.8.0")
+    }
+}
+
 android {
     buildToolsVersion = versions.buildTool
     compileSdk = versions.compile

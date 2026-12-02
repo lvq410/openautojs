@@ -61,6 +61,20 @@ public class VncService extends Service {
             Log.w(TAG, "未持有截屏权限，无法启动 VNC");
             return false;
         }
+        //服务已存在但投影已失效时，直接 startForegroundService 不会重建服务
+        //（onCreate 不会再次执行），必须先把旧实例停掉，让下次启动走完整流程重新建投影。
+        //这正是脚本定时保活要处理的场景：进程还在但画面已经取不到了。
+        if (sInstance != null && !isHealthy()) {
+            Log.i(TAG, "检测到 VNC 服务存活但投影已失效，重启服务");
+            stop(context);
+            try {
+                //给 stopService 一点时间完成 onDestroy（它要关 ServerSocket 并释放端口），
+                //否则紧接着的 start 可能因端口仍被占用而失败
+                Thread.sleep(300);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         Intent intent = new Intent(context, VncService.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent);
@@ -78,9 +92,17 @@ public class VncService extends Service {
      * 当前是否持有可用的截屏权限。
      * UI 用它来判断"打开开关前要不要先申请权限"。
      */
+    /**
+     * 当前是否持有**可用**的截屏权限。
+     *
+     * 不只看对象是否存在：MediaProjection 被抢走后 ScreenCapturer 对象还在，
+     * 但它已经取不到画面了（isAvailable() 为 false）。此时必须让调用方重新申请，
+     * 否则新建的 VncServer 会拿着一个死投影，远端永远黑屏。
+     */
     public static boolean hasScreenCapture() {
         try {
-            return AutoJs.getInstance().getScreenCaptureRequester().getScreenCapturer() != null;
+            ScreenCapturer capturer = AutoJs.getInstance().getScreenCaptureRequester().getScreenCapturer();
+            return capturer != null && capturer.isAvailable();
         } catch (Exception e) {
             return false;
         }
@@ -89,6 +111,26 @@ public class VncService extends Service {
     /** 服务是否正在运行（供 UI 查询） */
     public static boolean isRunning() {
         return sInstance != null;
+    }
+
+    /**
+     * 服务是否"健康"：进程活着，且它持有的截屏投影仍可用。
+     *
+     * 为什么要区分 isRunning 和健康：
+     * MediaProjection 可能被其他应用抢走或被用户释放，此时 Service 进程还在、
+     * isRunning() 仍返回 true，但它已经取不到任何画面了（ScreenCapturer 的
+     * onStop 回调把 mAvailable 置了 false）。脚本做定时保活时若只看 isRunning，
+     * 会误以为一切正常，实际上远端看到的是黑屏。
+     *
+     * @return true 表示可以正常提供画面
+     */
+    public static boolean isHealthy() {
+        VncService s = sInstance;
+        if (s == null || s.mServer == null) {
+            return false;
+        }
+        ScreenCapturer capturer = s.mServer.getCapturer();
+        return capturer != null && capturer.isAvailable();
     }
 
     /** 当前连了多少个客户端（供 UI 显示） */
@@ -104,9 +146,10 @@ public class VncService extends Service {
         startForeground(NOTIFICATION_ID, buildNotification());
 
         ScreenCapturer capturer = AutoJs.getInstance().getScreenCaptureRequester().getScreenCapturer();
-        if (capturer == null) {
-            //理论上 start() 已拦截过，这里是双保险
-            Log.e(TAG, "服务启动时截屏权限已丢失，停止服务");
+        if (capturer == null || !capturer.isAvailable()) {
+            //理论上 start() 已拦截过，这里是双保险：
+            //从 start() 到 onCreate 之间权限仍可能被抢走，拿死投影建服务没有意义
+            Log.e(TAG, "服务启动时截屏权限已丢失或投影已失效，停止服务");
             stopSelf();
             return;
         }
