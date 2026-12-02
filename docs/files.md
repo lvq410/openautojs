@@ -34,6 +34,39 @@ log(files.isDir("/sdcard/文件.txt")); //返回false
 
 返回文件夹path是否为空文件夹。如果该路径并非文件夹，则直接返回`false`。
 
+## files.lastModified(path)
+* `path` {string} 路径
+* 返回 {number}
+
+返回文件path的最后修改时间，单位为毫秒的时间戳（同`new Date().getTime()`的口径），可直接用于排序或与`Date`互转。
+
+如果文件不存在或无权限访问，则返回0而不抛异常，便于遍历目录时跳过个别异常文件。
+
+```js
+var arr = files.listDir("/sdcard/DCIM/Screenshots/", function(name){
+    return name.endsWith(".jpg");
+});
+//按修改时间倒序，最新的排前面
+arr.sort(function(a, b){
+    return files.lastModified(files.join("/sdcard/DCIM/Screenshots/", b))
+         - files.lastModified(files.join("/sdcard/DCIM/Screenshots/", a));
+});
+log(arr[0]); //最新的一张截图
+log(new Date(files.lastModified(files.join("/sdcard/DCIM/Screenshots/", arr[0]))));
+```
+
+## files.length(path)
+* `path` {string} 路径
+* 返回 {number}
+
+返回文件path的长度，单位为字节(byte)。文件不存在时返回0。
+
+注意对文件夹调用时返回值无实际意义。
+
+```js
+log(files.length("/sdcard/1.txt")); //文件大小，单位字节
+```
+
 ## files.join(parent, child)
 * `parent` {string} 父目录路径
 * `child` {string} 子路径

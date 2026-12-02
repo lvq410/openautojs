@@ -684,6 +684,16 @@
         "url": "#/files?id=files_files_isemptydir_path"
       },
       {
+        "key": "lastModified",
+        "summary": "最后修改时间",
+        "url": "#/files?id=files_files_lastmodified_path"
+      },
+      {
+        "key": "length",
+        "summary": "文件长度",
+        "url": "#/files?id=files_files_length_path"
+      },
+      {
         "key": "join",
         "summary": "连接路径",
         "url": "#/files?id=files_files_join_parent_child"

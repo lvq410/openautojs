@@ -229,6 +229,29 @@ public class Files {
         return PFiles.isEmptyDir(path(path));
     }
 
+    /**
+     * 返回文件的最后修改时间，单位毫秒（同 {@link java.io.File#lastModified()}）。
+     * <p>
+     * 文件不存在或无权限访问时返回 0，不抛异常——脚本里常拿它做"按时间排序/找最新文件"，
+     * 为个别文件失败而中断整个目录遍历并不合适；调用方可据 0 判断"时间不可用"。
+     * <p>
+     * 注意：目录同样有修改时间（目录项变化的时间），语义与 java.io.File 一致。
+     */
+    @JavascriptInterface
+    public long lastModified(String path) {
+        return new File(path(path)).lastModified();
+    }
+
+    /**
+     * 返回文件长度（字节数），单位 byte（同 {@link java.io.File#length()}）。
+     * <p>
+     * 文件不存在时返回 0；目录返回值无意义（通常为 0 或平台相关的目录项大小）。
+     */
+    @JavascriptInterface
+    public long length(String path) {
+        return new File(path(path)).length();
+    }
+
     @JavascriptInterface
     public static String join(String parent, String... child) {
         return PFiles.join(parent, child);
