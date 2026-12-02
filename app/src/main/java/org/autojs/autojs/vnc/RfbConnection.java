@@ -1,6 +1,8 @@
 package org.autojs.autojs.vnc;
 
+import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.PowerManager;
 import android.util.Log;
 
 import com.stardust.autojs.core.image.capture.ScreenCapturer;
@@ -51,6 +53,7 @@ public class RfbConnection implements Runnable {
      */
     private static final int MESSAGE_TIMEOUT_MS = 30_000;
 
+    private final Context mContext;
     private final Socket mSocket;
     private final ScreenCapturer mCapturer;
     private final String mPassword;
@@ -134,8 +137,12 @@ public class RfbConnection implements Runnable {
     /** 上一帧的缓存，用于首帧未就绪时兜底 */
     private Bitmap mLastFrame;
 
-    public RfbConnection(Socket socket, ScreenCapturer capturer, String password,
+    /** 连接期间持有，用于保持屏幕常亮。客户端断开时释放。 */
+    private PowerManager.WakeLock mWakeLock;
+
+    public RfbConnection(Context context, Socket socket, ScreenCapturer capturer, String password,
                          int deviceWidth, int deviceHeight, int jpegQuality, int sliceCount) {
+        mContext = context;
         mSocket = socket;
         mCapturer = capturer;
         mPassword = password;
@@ -169,6 +176,17 @@ public class RfbConnection implements Runnable {
             }
             Log.i(TAG, "客户端已连接: " + mSocket.getRemoteSocketAddress());
 
+            //有客户端连上时点亮屏幕。
+            //
+            //原因：VirtualDisplay 只在屏幕点亮、有内容合成时才产帧，
+            //熄屏状态下 captureBitmapCopy() 一直返回 null，远端就是一片黑，
+            //用户根本看不到手机当前是什么状态（哪怕只是锁屏界面）。
+            //
+            //只亮屏、不解锁——解锁需要密码，App 无从得知。锁屏界面本身也是有效画面，
+            //用户看到之后可以用 VNC 的按键注入（我们的 KeyEvent 映射里有 back/home）
+            //或直接在锁屏上操作。真要解锁得由用户在手机端或脚本里处理。
+            wakeUpScreen();
+
             //握手完成后切到 250ms 读超时。
             //这不是"连接超时"，而是让 read() 周期性返回，好让消息循环有机会
             //去响应挂起的画面更新请求（画面静止时不会有新消息，只能靠超时唤醒）。
@@ -183,6 +201,7 @@ public class RfbConnection implements Runnable {
                 Log.w(TAG, "连接异常: " + e);
             }
         } finally {
+            releaseWakeLock();   //客户端断开后不再需要保持屏幕常亮
             releaseLastFrame();
             closeQuietly(in, out, mSocket);
         }
@@ -738,6 +757,56 @@ public class RfbConnection implements Runnable {
             sb.append(String.format("%02X", b));
         }
         return sb.toString();
+    }
+
+    /**
+     * 点亮屏幕（不解锁）。
+     *
+     * 用 SCREEN_BRIGHT_WAKE_LOCK + ACQUIRE_CAUSES_WAKEUP：只保持屏幕常亮并强制唤醒，
+     * 不会解除密钥锁屏——解锁需要密码，App 无从得知。
+     *
+     * 与脚本侧的 device.keepScreenOn() 互不影响：
+     * 两者是不同的 WakeLock 实例（tag 不同：这里是 "autojs:vnc-<端口>"，
+     * 脚本侧是 com.stardust.autojs.runtime.api.Device），
+     * PowerManager 按 tag 分别计数，本连接释放不会动到脚本持有的那份。
+     */
+    private void wakeUpScreen() {
+        try {
+            PowerManager pm = (PowerManager) mContext.getSystemService(Context.POWER_SERVICE);
+            if (pm == null) {
+                return;
+            }
+            if (pm.isInteractive()) {
+                Log.d(TAG, "屏幕已亮，无需唤醒");
+            } else {
+                Log.i(TAG, "屏幕熄灭，唤醒以供远程查看");
+            }
+            //每个连接各自的 WakeLock，tag 里带上连接标识，避免多客户端时互相覆盖。
+            //如果用同一个 tag + setReferenceCounted(false)，多个连接会共用一个计数，
+            //任一连接断开就把别人的亮屏也释放了。
+            mWakeLock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "autojs:vnc-" + mSocket.getPort());
+            mWakeLock.setReferenceCounted(false);
+            mWakeLock.acquire();
+            //亮屏后系统需要一点时间完成合成，之后 VirtualDisplay 才开始产帧。
+            //这里短暂等待，避免客户端刚连上时拿不到首帧而误以为黑屏。
+            Thread.sleep(500);
+        } catch (Exception e) {
+            Log.w(TAG, "唤醒屏幕失败: " + e);
+        }
+    }
+
+    /** 释放亮屏用的 WakeLock */
+    private void releaseWakeLock() {
+        try {
+            if (mWakeLock != null && mWakeLock.isHeld()) {
+                mWakeLock.release();
+            }
+        } catch (Exception ignored) {
+            //已经释放过
+        }
+        mWakeLock = null;
     }
 
     private void closeQuietly(DataInputStream in, DataOutputStream out, Socket socket) {        try {

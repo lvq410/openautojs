@@ -93,7 +93,7 @@ public class VncServer {
                     break;
                 }
                 RfbConnection conn = new RfbConnection(
-                        socket, mCapturer, mPassword,
+                        mContext, socket, mCapturer, mPassword,
                         getFrameWidth(), getFrameHeight(),
                         mJpegQuality, mSliceCount);
                 mConnections.add(conn);
