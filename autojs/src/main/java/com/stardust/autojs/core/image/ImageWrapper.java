@@ -87,6 +87,11 @@ public class ImageWrapper {
         if (rowPadding == 0) {
             return bitmap;
         }
+        //rowPadding != 0 时裁掉右侧填充列。
+        //这里**不能**对中间那块 bitmap 调 recycle：createBitmap(src,...) 在部分
+        //Android 版本上返回的是共享底层像素的视图，回收源会连带把返回的子图弄坏
+        //（同样的坑在 TightEncoder.compressJpeg 里也有记录）。
+        //代价是每帧多一块整屏大小的临时缓冲，交给 GC 回收。
         return Bitmap.createBitmap(bitmap, 0, 0, image.getWidth(), image.getHeight());
     }
 

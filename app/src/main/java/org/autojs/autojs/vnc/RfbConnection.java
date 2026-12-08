@@ -90,6 +90,16 @@ public class RfbConnection implements Runnable {
      */
     private int[] mPrevPixels;
     private int mPrevWidth, mPrevHeight;
+    /**
+     * 复用的"当前帧"像素缓冲，见 {@link #computeChangedBands}。
+     *
+     * 独立于 mPrevPixels 保留：比较完成后 cur 要成为下一轮的基准，
+     * 但基准不能直接指向下一轮的 cur 缓冲（否则会被覆盖）。所以这里持有
+     * 一块可复用的 scratch，每帧把像素读进来比较，比较完把引用交给 mPrevPixels，
+     * 下一帧再分配/复用另一块。两块交替使用即可避免每帧一次 8.9MB 的分配
+     * （1080x2160 的 int[] = 8.9MB，10fps 下是 89MB/s 的分配速率）。
+     */
+    private int[] mCurPixels;
 
     /**
      * 当前使用的像素格式。默认与服务端在 ServerInit 中宣告的一致（32bpp 真彩色），
@@ -600,16 +610,28 @@ public class RfbConnection implements Runnable {
     private List<int[]> computeChangedBands(Bitmap frame) {
         int w = frame.getWidth();
         int h = frame.getHeight();
-        int[] cur = new int[w * h];
-        frame.getPixels(cur, 0, w, 0, 0, w, h);
+        int size = w * h;
 
-        //首帧或尺寸变化时没有可比对的基准
+        //首帧或尺寸变化（转屏/投影重建）时没有可比对的基准，
+        //此时重建两块缓冲：prev 存本帧作为下轮基准，cur 留给下轮当 scratch。
         if (mPrevPixels == null || mPrevWidth != w || mPrevHeight != h) {
-            mPrevPixels = cur;
+            mPrevPixels = new int[size];
+            mCurPixels = new int[size];
+            frame.getPixels(mPrevPixels, 0, w, 0, 0, w, h);
             mPrevWidth = w;
             mPrevHeight = h;
             return null;
         }
+
+        //双缓冲：本帧像素写进 cur，与 prev 比较完两者交换引用。
+        //稳态下两块数组都在复用，每帧零分配——
+        //否则 1080x2160 的 int[] 是 8.9MB，10fps 下等于 89MB/s 的分配速率，
+        //持续把 GC 逼到频繁回收。
+        if (mCurPixels == null || mCurPixels.length != size) {
+            mCurPixels = new int[size];
+        }
+        int[] cur = mCurPixels;
+        frame.getPixels(cur, 0, w, 0, 0, w, h);
 
         //按条带比较，找出变化的行区间。
         //条带高度取 16 的整数倍（BAND_HEIGHT），保证矩形边界落在 Hextile 的 tile 网格上，
@@ -641,7 +663,9 @@ public class RfbConnection implements Runnable {
             bands.add(new int[]{bandStart, h - bandStart});
         }
 
-        //更新基准帧（必须整帧更新，否则下次比较会错位）
+        //交换：cur 成为下一轮的基准；旧基准那块数组留给下一轮当 scratch 复用。
+        //必须整帧更新基准，否则下次比较会错位。
+        mCurPixels = mPrevPixels;
         mPrevPixels = cur;
         return bands;
     }
@@ -766,7 +790,7 @@ public class RfbConnection implements Runnable {
      * 不会解除密钥锁屏——解锁需要密码，App 无从得知。
      *
      * 与脚本侧的 device.keepScreenOn() 互不影响：
-     * 两者是不同的 WakeLock 实例（tag 不同：这里是 "autojs:vnc-<端口>"，
+     * 两者是不同的 WakeLock 实例（tag 不同：这里是 "autojs:vnc-<客户端地址>"，
      * 脚本侧是 com.stardust.autojs.runtime.api.Device），
      * PowerManager 按 tag 分别计数，本连接释放不会动到脚本持有的那份。
      */
@@ -781,12 +805,20 @@ public class RfbConnection implements Runnable {
             } else {
                 Log.i(TAG, "屏幕熄灭，唤醒以供远程查看");
             }
-            //每个连接各自的 WakeLock，tag 里带上连接标识，避免多客户端时互相覆盖。
+            //每个连接各自的 WakeLock，tag 里带上客户端标识，避免多客户端时互相覆盖。
             //如果用同一个 tag + setReferenceCounted(false)，多个连接会共用一个计数，
             //任一连接断开就把别人的亮屏也释放了。
+            //
+            //注意必须用 getRemoteSocketAddress() 而不是 getPort()：
+            //这里的 socket 是 ServerSocket.accept() 得到的服务端侧连接，
+            //getPort() 返回的是**本地端口**（固定 5900），所有连接的 tag 都会一样，
+            //多客户端时 A 断开会把 B 的亮屏一起释放掉。getRemoteSocketAddress()
+            //取的是客户端地址，同一客户端重连会得到相同 tag 也没关系——
+            //旧连接已释放，新连接重新 acquire 即可。
+            String client = String.valueOf(mSocket.getRemoteSocketAddress());
             mWakeLock = pm.newWakeLock(
                     PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                    "autojs:vnc-" + mSocket.getPort());
+                    "autojs:vnc-" + client);
             mWakeLock.setReferenceCounted(false);
             mWakeLock.acquire();
             //亮屏后系统需要一点时间完成合成，之后 VirtualDisplay 才开始产帧。

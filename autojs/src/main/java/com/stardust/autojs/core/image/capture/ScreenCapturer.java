@@ -16,6 +16,7 @@ import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -166,7 +167,13 @@ public class ScreenCapturer {
                 //自己借的帧自己关，不影响 mCachedImage 的所有权
                 image.close();
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            //必须抓 Throwable 而非 Exception：整帧 Bitmap 是 8.9MB，
+            //内存紧张时可能抛 OutOfMemoryError。它是 Error 不是 Exception，
+            //用 catch(Exception) 接不住，会一路冒到 VNC 连接线程的最外层，
+            //把整个连接线程带崩。这里吞掉、返回 null，让调用方按"本轮无帧"
+            //处理，下个周期再试。
+            Log.w(LOG_TAG, "captureBitmapCopy 失败: " + e);
             return null;
         }
     }

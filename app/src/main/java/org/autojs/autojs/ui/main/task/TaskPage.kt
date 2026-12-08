@@ -60,8 +60,30 @@ fun TaskPage() {
                     }
 
                     AnimatedVisibility(visible = item.isExpanded) {
+                        // 必须先把 childList 快照成普通 List 再交给 Compose。
+                        //
+                        // childList 是 TaskGroup 内部的 mutableStateListOf（SnapshotStateList），
+                        // 会随脚本运行状态实时增删：脚本启动 addTask、结束 removeTask、
+                        // 进出排队也会改 pendingTaskGroup。而 Compose 的 itemsIndexed(List)
+                        // 内部是 items(list.size) { i -> content(i, list[i]) }，size 与
+                        // 元素访问是两次独立读取。若两次之间脚本事件把列表改小了，
+                        // list[i] 就抛 IndexOutOfBoundsException。
+                        //
+                        // 实测崩溃（Android 10 / 米 Max 3）：
+                        //   IndexOutOfBoundsException: index: 1, size: 1
+                        //     at SnapshotStateList.get(SnapshotStateList.kt:72)
+                        //     at TaskPageKt$TaskPage$1$1$2$1$2$1.invoke(LazyDsl.kt:181)
+                        // 崩在"第 2 项还在、列表已缩到 1 项"的瞬间，正是这个竞态。
+                        // 当时该机在跑 NOA 打卡脚本（会持续增删任务），
+                        // 且刚通过 VNC 连接点亮屏幕，故推测是亮屏触发的重组撞上了列表变更；
+                        // 但这一点没有直接证据，不必当作结论——无论如何，
+                        // 只要重组期间列表被改就必崩，与具体触发者是 VNC 还是别的无关。
+                        //
+                        // toList() 每次重组拷贝一份，但任务数只有个位数，代价可忽略；
+                        // 换来的是组合过程读到的是一份不会变的快照，从根上消除越界。
+                        val children = item.taskGroup.childList.toList()
                         LazyColumn() {
-                            itemsIndexed(item.taskGroup.childList) { index, task ->
+                            itemsIndexed(children) { index, task ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
