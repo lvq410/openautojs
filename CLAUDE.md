@@ -338,6 +338,58 @@ native crash（SIGSEGV 等）无法被 Java 的 `UncaughtExceptionHandler` 捕�
 - **远端输入**: 走无障碍 `dispatchGesture`，不需要 root。点击/滑动/BACK/HOME 均支持；**不支持流式拖拽**（无障碍只能一次性提交整段手势），表现为"松手后一次性滑动"
 - **配套 kapt 修复**: 新增 VNC 代码触发了 kapt 全量重跑，暴露出 AndroidAnnotations 注解在 Kotlin 类上被生成为 `value = null` 的 stub 问题，已加 `kapt { correctErrorTypes = true }`（见 `app/build.gradle.kts`）
 
+### 内置录屏（脚本可控，输出 MP4）
+
+- **背景**: 脚本跑定时任务失败时，只有异常后的单张截图和 UI 树，看不到异常**之前**的几个页面——
+  而问题往往就出在前几步。需要在任务开始前开录、结束后停止，第二天回放复盘
+- **核心约束**: 不能照搬官方示例 `sample/多媒体/免root屏幕录制.js`。它自己
+  `createScreenCaptureIntent` + `createVirtualDisplay` 到 MediaRecorder 的 Surface，
+  会**抢占**脚本截图与 VNC 正在用的同一个 MediaProjection（正是本项目当初要替换
+  droidVNC-NG 的原因），且 Android 14+ 限制「一个投影只能建一次 VirtualDisplay」
+- **实现路线**: 复用 `ScreenCapturer` 已有的那个投影，用 `captureBitmapCopy()` 定时取帧，
+  CPU 侧做 RGBA→NV12 转换后喂给 `MediaCodec`（H.264 硬件编码），再由 `MediaMuxer` 写 MP4。
+  数据流：`ImageReader → Bitmap 副本 → 缩放 → NV12 → MediaCodec → MediaMuxer → 文件`
+- **JS 接口**（模块名 `recorder`，同时挂中文别名 `录屏`）:
+  - `录屏.start({dir, segmentMs, maxDurationMs, width, fps, bitRate})`
+  - `录屏.stop()` → 文件路径数组；`isRecording()` / `lastError()` / `getFiles()` / `getSize()`
+  - `录屏.cleanup(dir, keepLast, pattern, recursive)` → 删除旧文件数
+  - 默认：540 宽、1fps、200kbps、10 分钟一段、最长 3 小时
+- **分段**: `MediaMuxer` 只在 `stop()` 时写 MP4 索引（moov），进程被杀时最后一段损坏。
+  按 `segmentMs` 分段让崩溃最多丢一段。文件名是 `rec_MMdd_HHmmss-MMdd_HHmmss_XX分XX秒.mp4`，
+  **直接体现时间范围**，复盘时不用逐个打开猜
+- **`maxDurationMs`**: 防脚本异常没执行到 `stop()` 时无限录制，到点自动收尾
+- **内存是恒定的**: 所有工作缓冲（缩放画布、argb、NV12）在录制线程内分配一次并复用；
+  MP4 逐帧编码完立即落盘，不在内存累积。实测录 3 分钟，PSS 从 282MB 降到 249MB 不增长
+- **踩过的坑**:
+  - **`drain(true)` 无限等待 END_OF_STREAM**：收尾时不先送 `BUFFER_FLAG_END_OF_STREAM`，
+    编码器永远不会吐该标志，线程死等、`stop()` 卡死且 0 段产出。修：close 里先送结束标志，
+    再给排空加 1.5 秒上限兜底
+  - **屏幕比例靠 `captureBitmapCopy()` 探测会失败**：该方法画面静止时返回 null，
+    而录制通常就在静止时开始，探测失败退回写死的 1080x1920，视频被压扁
+    （实测 1280x2772 的机器录成 540x960）。修：改用 `ScreenMetrics.getDeviceScreenWidth()`
+  - **转屏不能切分段**: 曾按"检测到方向变化就关段重建编码器"实现，结果每转一次手机
+    就切出一个 2~3 秒的碎片。改为**编码尺寸整场固定竖屏比例**，横屏时把画面
+    **旋转 90 度**填进竖画布——既不切碎，也不像缩小居中那样损失清晰度（面积差 4.7 倍）
+  - **旋转的坐标参照容易写错**: `canvas.rotate()` 之后 `drawBitmap` 的 dst 矩形
+    仍用**旋转前**坐标系表达。按"交换后的尺寸"算偏移会把画面推到角落并大面积裁掉。
+    正确做法是矩形按"横躺"摆（长边对应 srcW），旋转后正好铺满
+  - **黑边必须每帧重填**: 只在循环开始前 `drawColor(BLACK)` 一次，源图尺寸变化后
+    新帧画得更小，外围残留上一帧内容
+  - **多脚本并发会各录各的**: JS 模块的 `current` 是每个引擎一份，两个脚本同时开录
+    会抢帧、各写文件。改为 Java 侧进程级单例，后启动的接管、先启动的被停掉
+- **已知限制**:
+  - **VirtualDisplay 尺寸不随屏幕自动变**，要等 `ScreenCapturer.setOrientation()` 刷新
+    （通常由脚本截图触发）。纯录屏场景下，横屏会一直走"缩小居中"分支而非旋转，
+    直到脚本自己截图刷新为止。实测过渡期约 5 秒
+  - 熄屏时取不到帧，视频里表现为时间戳跳跃（不写入黑帧）
+  - 转屏时的那一小段过渡画面会缩小居中
+- **文件**:
+  - `autojs/.../core/recorder/ScreenRecorder.java`：核心（取帧/缩放/旋转/NV12/编码/分段）
+  - `autojs/.../modules/__recorder__.js`：脚本接口
+  - `autojs/.../runtime/api/Images.java`：新增 `getScreenCapturer()`（autojs 模块内无法引用
+    app 模块的 `AutoJs.getInstance()`，故从这里暴露共享的截屏器）
+  - `autojs/src/main/assets/init.js`：注册 `recorder` 模块
+
 ### androidx.core 降级到 1.8.0（修复老设备上元素查找死锁）
 
 - **现象**: 在 Android 9 的老设备（实测小米 Max 3）上，几乎所有无障碍元素查找都会**永久卡死**：

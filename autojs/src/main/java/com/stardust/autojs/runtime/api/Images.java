@@ -23,6 +23,8 @@ import com.stardust.autojs.core.image.ImageWrapper;
 import com.stardust.autojs.core.image.TemplateMatching;
 import com.stardust.autojs.core.image.capture.ScreenCaptureRequester;
 import com.stardust.autojs.core.image.capture.ScreenCapturer;
+
+import androidx.annotation.Nullable;
 import com.stardust.autojs.runtime.exception.ScriptException;
 import com.stardust.autojs.core.opencv.Mat;
 import com.stardust.autojs.core.opencv.OpenCVHelper;
@@ -357,6 +359,21 @@ public class Images {
         // 不释放共享的 ScreenCapturer，因为其他引擎可能还在使用
         // 只清理本引擎的截图缓存
         discardPreCapture();
+    }
+
+    /**
+     * 当前共享的截屏器，可能为 null（尚未申请过截屏权限）。
+     *
+     * 供录屏等需要复用同一个 MediaProjection 的模块使用。
+     * 直接返回引用而不是副本：调用方只应调用其取帧方法（如 captureBitmapCopy），
+     * 不要持有或释放它——它是跨引擎共享的，释放会影响所有脚本的截图。
+     *
+     * 之所以放在这里而不是让模块自己去拿：ScreenCaptureRequester 是 private 字段，
+     * 而 AutoJs.getInstance() 位于依赖方向相反的 app 模块，autojs 模块无法引用。
+     */
+    @Nullable
+    public ScreenCapturer getScreenCapturer() {
+        return mScreenCaptureRequester.getScreenCapturer();
     }
 
     /**
