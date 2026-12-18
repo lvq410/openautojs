@@ -24,7 +24,6 @@ import com.stardust.view.accessibility.NodeInfo;
 import org.openautojs.autojs.BuildConfig;
 import org.autojs.autojs.Pref;
 import org.openautojs.autojs.R;
-import org.autojs.autojs.devplugin.DevPlugin;
 import org.autojs.autojs.external.fileprovider.AppFileProvider;
 import org.autojs.autojs.tool.AccessibilityServiceTool;
 import org.autojs.autojs.ui.floating.FloatyWindowManger;
@@ -112,14 +111,7 @@ public class AutoJs extends com.stardust.autojs.AutoJs {
 
     @Override
     protected GlobalConsole createGlobalConsole() {
-        return new GlobalConsole(getUiHandler()) {
-            @Override
-            public String println(int level, CharSequence charSequence) {
-                String log = super.println(level, charSequence);
-                DevPlugin.INSTANCE.log(log);
-                return log;
-            }
-        };
+        return new GlobalConsole(getUiHandler());
     }
 
     public void ensureAccessibilityServiceEnabled() {

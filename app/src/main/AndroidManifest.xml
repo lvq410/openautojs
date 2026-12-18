@@ -493,6 +493,7 @@
             声明了反而在不同系统版本上行为不一致，故与现有 ForegroundService 保持一致。
         -->
         <service android:name="org.autojs.autojs.vnc.VncService" />
+        <service android:name="org.autojs.autojs.sync.HttpSyncService" />
 
         <activity android:name="org.autojs.autojs.external.tasker.TaskPrefEditActivity_" />
         <activity android:name="org.autojs.autojs.ui.log.LogActivity_"/>

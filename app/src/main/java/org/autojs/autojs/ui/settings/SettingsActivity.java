@@ -22,6 +22,7 @@ import org.androidannotations.annotations.AfterViews;
 import org.androidannotations.annotations.EActivity;
 import org.openautojs.autojs.R;
 import org.autojs.autojs.Pref;
+import org.autojs.autojs.sync.HttpSyncService;
 import org.autojs.autojs.ui.BaseActivity;
 import org.autojs.autojs.ui.widget.CommonMarkdownView;
 import org.autojs.autojs.vnc.VncService;
@@ -102,6 +103,35 @@ public class SettingsActivity extends BaseActivity {
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             addPreferencesFromResource(R.xml.preferences);
             setUpVncPreferences();
+            setUpHttpSyncPreferences();
+        }
+
+        private void setUpHttpSyncPreferences() {
+            Preference portPref = findPreference(getString(R.string.key_http_sync_port));
+            if (portPref instanceof EditTextPreference) {
+                EditTextPreference port = (EditTextPreference) portPref;
+                port.setText(String.valueOf(Pref.getHttpSyncPort()));
+                port.setSummary(getString(R.string.summary_http_sync_port));
+                port.setOnPreferenceChangeListener((preference, newValue) -> {
+                    int value;
+                    try {
+                        value = Integer.parseInt(newValue.toString().trim());
+                    } catch (Exception e) {
+                        Toast.makeText(getActivity(), R.string.http_sync_port_invalid, Toast.LENGTH_SHORT).show();
+                        return false;
+                    }
+                    if (value < 1024 || value > 65535) {
+                        Toast.makeText(getActivity(), R.string.http_sync_port_invalid, Toast.LENGTH_SHORT).show();
+                        return false;
+                    }
+                    Pref.setHttpSyncPort(value);
+                    if (HttpSyncService.isRunning()) {
+                        Toast.makeText(getActivity(),
+                                R.string.http_sync_config_takes_effect_after_restart, Toast.LENGTH_LONG).show();
+                    }
+                    return true;
+                });
+            }
         }
 
         /**

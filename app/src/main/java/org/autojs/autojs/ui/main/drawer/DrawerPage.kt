@@ -52,17 +52,14 @@ import com.stardust.notification.NotificationListenerService
 import com.stardust.toast
 import com.stardust.util.IntentUtil
 import com.stardust.view.accessibility.AccessibilityService
-import io.github.g00fy2.quickie.QRResult
-import io.github.g00fy2.quickie.ScanQRCode
 import io.noties.markwon.Markwon
 import kotlinx.coroutines.*
 import org.autojs.autojs.Pref
 import org.autojs.autojs.autojs.AutoJs
-import org.autojs.autojs.devplugin.DevPlugin
 import org.autojs.autojs.external.foreground.ForegroundService
+import org.autojs.autojs.sync.HttpSyncService
 import org.autojs.autojs.tool.AccessibilityServiceTool
 import org.autojs.autojs.tool.WifiTool
-import org.autojs.autojs.ui.build.MyTextField
 import org.autojs.autojs.ui.compose.theme.AutoXJsTheme
 import org.autojs.autojs.ui.compose.widget.MyAlertDialog1
 import org.autojs.autojs.ui.compose.widget.MyIcon
@@ -74,7 +71,6 @@ import org.joda.time.Instant
 import org.openautojs.autojs.R
 
 private const val TAG = "DrawerPage"
-private const val URL_DEV_PLUGIN = "https://github.com/openautojs/openautojs-vscode-extension"
 private const val PROJECT_ADDRESS = "https://github.com/openautojs/openautojs"
 private const val DOWNLOAD_ADDRESS = "https://github.com/openautojs/openautojs/releases"
 private const val FEEDBACK_ADDRESS = "https://github.com/openautojs/openautojs/issues"
@@ -112,6 +108,7 @@ fun DrawerPage(modifier: Modifier) {
             UsageStatsPermissionSwitch()
             ScreenCaptureHeldSwitch()
             VncServerSwitch()
+            HttpSyncServerSwitch()
 
             Text(text = stringResource(id = R.string.text_script_record))
             FloatingWindowSwitch()
@@ -120,8 +117,6 @@ fun DrawerPage(modifier: Modifier) {
             AutoBackupSwitch()
 
             Text(text = stringResource(id = R.string.text_others))
-            ConnectComputerSwitch()
-            USBDebugSwitch()
 
             SwitchTimedTaskScheduler()
             ProjectAddress(context)
@@ -322,208 +317,11 @@ fun exitCompletely(context: Context) {
     if (context is Activity) context.finish()
     FloatyWindowManger.hideCircularMenu()
     ForegroundService.stop(context)
-    //完全退出时一并关掉 VNC：否则端口还在监听，但截屏权限随进程消失，连上也只会看到黑屏
+    //完全退出时一并关掉 VNC 与远程同步服务
     VncService.stop(context)
+    HttpSyncService.stop(context)
     context.stopService(Intent(context, FloatyService::class.java))
     AutoJs.getInstance().scriptEngineService.stopAll()
-}
-
-@Composable
-fun USBDebugSwitch() {
-    val context = LocalContext.current
-    var enable by remember {
-        mutableStateOf(DevPlugin.isUSBDebugServiceActive)
-    }
-    val scope = rememberCoroutineScope()
-    SwitchItem(
-        icon = {
-            MyIcon(
-                painterResource(id = R.drawable.ic_debug),
-                contentDescription = null
-            )
-        },
-        text = { Text(text = stringResource(id = R.string.text_open_usb_debug)) },
-        checked = enable,
-        onCheckedChange = {
-            if (it) {
-                scope.launch {
-                    try {
-                        DevPlugin.startUSBDebug()
-                        enable = true
-                    } catch (e: Exception) {
-                        enable = false
-                        e.printStackTrace()
-                        Toast.makeText(
-                            context,
-                            context.getString(
-                                R.string.text_start_service_failed,
-                                e.localizedMessage
-                            ),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            } else {
-                scope.launch {
-                    DevPlugin.stopUSBDebug()
-                    enable = false
-                }
-            }
-        }
-    )
-}
-
-@Composable
-private fun ConnectComputerSwitch() {
-    val context = LocalContext.current
-    var enable by remember {
-        mutableStateOf(DevPlugin.isActive)
-    }
-    var showDialog by remember {
-        mutableStateOf(false)
-    }
-
-    val scope = rememberCoroutineScope()
-    val scanCodeLauncher =
-        rememberLauncherForActivityResult(contract = ScanQRCode(), onResult = { result ->
-            when (result) {
-                is QRResult.QRSuccess -> {
-                    val url = result.content.rawValue
-                    if (url.matches(Regex("^(ws://|wss://).+$"))) {
-                        Pref.saveServerAddress(url)
-                        connectServer(url)
-                    } else {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.text_unsupported_qr_code),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-                QRResult.QRUserCanceled -> {}
-                QRResult.QRMissingPermission -> {}
-                is QRResult.QRError -> {}
-            }
-        })
-    LaunchedEffect(key1 = Unit, block = {
-        DevPlugin.connectState.collect {
-            withContext(Dispatchers.Main) {
-                when (it.state) {
-                    DevPlugin.State.CONNECTED -> enable = true
-                    DevPlugin.State.DISCONNECTED -> enable = false
-                }
-            }
-        }
-    })
-    SwitchItem(
-        icon = {
-            MyIcon(
-                painterResource(id = R.drawable.ic_debug),
-                null
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(
-                    id = if (!enable) R.string.text_connect_computer
-                    else R.string.text_connected_to_computer
-                )
-            )
-        },
-        checked = enable,
-        onCheckedChange = {
-            if (it) {
-                showDialog = true
-            } else {
-                scope.launch { DevPlugin.close() }
-            }
-        }
-    )
-    if (showDialog) {
-        ConnectComputerDialog(
-            onDismissRequest = { showDialog = false },
-            onScanCode = { scanCodeLauncher.launch(null) }
-        )
-    }
-
-}
-
-@Composable
-private fun ConnectComputerDialog(
-    onDismissRequest: () -> Unit,
-    onScanCode: () -> Unit
-) {
-    val context = LocalContext.current
-    Dialog(onDismissRequest = { onDismissRequest() }) {
-        var host by remember {
-            mutableStateOf(Pref.getServerAddressOrDefault(WifiTool.getRouterIp(context)))
-        }
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            Column(Modifier.padding(24.dp)) {
-                Text(
-                    text = stringResource(id = R.string.text_server_address),
-                    style =  MaterialTheme.typography.titleLarge
-                )
-                MyTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    modifier = Modifier.padding(vertical = 16.dp),
-                    placeholder = {
-                        Text(text = host)
-                    }
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        onClick = {
-                            onDismissRequest()
-                            IntentUtil.browse(context, URL_DEV_PLUGIN)
-                        }
-                    ) {
-                        Text(text = stringResource(id = R.string.text_help))
-                    }
-                    TextButton(
-                        onClick = {
-                            onDismissRequest()
-                            onScanCode()
-                        }
-                    ) {
-                        Text(text = stringResource(id = R.string.text_scan_qr))
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        onDismissRequest()
-                        Pref.saveServerAddress(host)
-                        connectServer(getUrl(host))
-                    }) {
-                        Text(text = stringResource(id = R.string.ok))
-                    }
-                }
-            }
-        }
-
-    }
-}
-
-@OptIn(DelicateCoroutinesApi::class)
-@SuppressLint("HardwareIds")
-private fun connectServer(
-    url: String,
-) {
-    GlobalScope.launch { DevPlugin.connect(url) }
-}
-
-private fun getUrl(host: String): String {
-    var url1 = host
-    if (!url1.matches(Regex("^(ws|wss)://.*"))) {
-        url1 = "ws://${url1}"
-    }
-    if (!url1.matches(Regex("^.+://.+?:.+$"))) {
-        url1 += ":${DevPlugin.SERVER_PORT}"
-    }
-    return url1
 }
 
 @Composable
@@ -878,6 +676,88 @@ private fun VncServerSwitch() {
                     enabled = false
                     address = ""
                 }
+            }
+        }
+    )
+}
+
+/**
+ * 远程同步服务开关（替代原先依赖 ES 文件浏览器 FTP 的同步方案，以及无用的 VS Code DevPlugin 开关）。
+ *
+ * 开启后启动前台 {@link HttpSyncService}，并在开关下方多行实时展示本机所有可用网卡的 IP:端口 清单
+ * （包括 WiFi、热点、USB 网络共享、以及内网穿透虚拟网卡 tun/wg 等），方便多手机同时连入 PC Debugger 时快速定位地址。
+ */
+@Composable
+private fun HttpSyncServerSwitch() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(Pref.isHttpSyncServerEnabled()) }
+    var addresses by remember {
+        mutableStateOf(
+            if (HttpSyncService.isRunning()) {
+                WifiTool.formatAllAddressesWithPort(context, Pref.getHttpSyncPort())
+            } else ""
+        )
+    }
+
+    // 抽屉可见期间每秒刷新真实运行状态与多网卡 IP 清单（切 WiFi / 连上内网穿透代理时自动更新）
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            if (HttpSyncService.isRunning()) {
+                enabled = true
+                addresses = WifiTool.formatAllAddressesWithPort(context, Pref.getHttpSyncPort())
+            } else if (enabled && !Pref.isHttpSyncServerEnabled()) {
+                enabled = false
+                addresses = ""
+            } else if (enabled) {
+                // 若因端口冲突导致 Service 启动即自毁（stopSelf），将 UI 与 Pref 同步弹回关闭
+                enabled = false
+                Pref.setHttpSyncServerEnabled(false)
+                addresses = ""
+            }
+        }
+    }
+
+    SwitchItem(
+        icon = {
+            MyIcon(
+                painterResource(id = R.drawable.ic_debug),
+                contentDescription = null
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(text = stringResource(id = R.string.text_http_sync_server))
+                if (addresses.isNotEmpty()) {
+                    Text(
+                        text = addresses,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        },
+        checked = enabled,
+        onCheckedChange = { checked ->
+            if (checked) {
+                val port = Pref.getHttpSyncPort()
+                if (HttpSyncService.start(context)) {
+                    Pref.setHttpSyncServerEnabled(true)
+                    enabled = true
+                    addresses = WifiTool.formatAllAddressesWithPort(context, port)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.http_sync_started, port),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(context, R.string.http_sync_start_failed, Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                HttpSyncService.stop(context)
+                Pref.setHttpSyncServerEnabled(false)
+                enabled = false
+                addresses = ""
             }
         }
     )

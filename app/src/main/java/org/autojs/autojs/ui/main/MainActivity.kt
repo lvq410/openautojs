@@ -51,6 +51,7 @@ import org.autojs.autojs.Pref
 import org.openautojs.autojs.R
 import org.autojs.autojs.autojs.AutoJs
 import org.autojs.autojs.external.foreground.ForegroundService
+import org.autojs.autojs.sync.HttpSyncService
 import org.autojs.autojs.vnc.VncService
 import org.autojs.autojs.timing.TimedTaskScheduler
 import org.autojs.autojs.ui.build.ProjectConfigActivity
@@ -121,6 +122,11 @@ class MainActivity : FragmentActivity() {
         //定时对齐逻辑弹回，不会留下"开关开着但没服务"的僵尸状态。
         if (Pref.isVncServerEnabled() && !VncService.start(this)) {
             Pref.setVncServerEnabled(false)
+        }
+
+        //远程同步服务不依赖 MediaProjection，随应用启动直接恢复即可
+        if (Pref.isHttpSyncServerEnabled()) {
+            HttpSyncService.start(this)
         }
 
         if (Pref.isFloatingMenuShown() && !FloatyWindowManger.isCircularMenuShowing()) {

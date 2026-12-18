@@ -36,6 +36,10 @@
     <string name="key_vnc_jpeg_quality" translatable="false">key_vnc_jpeg_quality</string>
     <string name="key_vnc_slice_count" translatable="false">key_vnc_slice_count</string>
 
+    <!-- HTTP 远程同步与调试服务配置项 -->
+    <string name="key_http_sync_server" translatable="false">key_http_sync_server</string>
+    <string name="key_http_sync_port" translatable="false">key_http_sync_port</string>
+
     <string name="default_value_script_dir_path" translatable="false">/脚本/</string>
     <string name="text_android_job" translatable="false">AndroidJob</string>
     <string name="text_alarm_manager" translatable="false">AlarmManager</string>
@@ -473,6 +477,19 @@
     <string name="summary_vnc_port">默认 5900。修改后需重启侧边栏的 VNC 开关才生效</string>
     <string name="text_vnc_jpeg_quality">画质（JPEG 质量）</string>
     <string name="summary_vnc_jpeg_quality">当前 %1$d。越低越省带宽但画质越差，范围 10~95</string>
+
+    <!-- HTTP 远程同步与调试服务 -->
+    <string name="text_http_sync_server">远程同步服务</string>
+    <string name="http_sync_notification_channel_name">远程同步服务通知</string>
+    <string name="http_sync_notification_title">远程同步服务运行中</string>
+    <string name="http_sync_notification_text">%1$s</string>
+    <string name="http_sync_started">远程同步服务已启动（端口 %1$d）</string>
+    <string name="http_sync_start_failed">远程同步服务启动失败，端口可能被占用</string>
+    <string name="text_http_sync_settings">远程同步服务</string>
+    <string name="text_http_sync_port">监听端口</string>
+    <string name="summary_http_sync_port">默认 8090。供 PC Debugger 同步代码/图片使用，修改后重启开关生效</string>
+    <string name="http_sync_port_invalid">端口需在 1024~65535 之间</string>
+    <string name="http_sync_config_takes_effect_after_restart">设置已保存，重启远程同步服务后生效</string>
     <string name="text_run_on_other_broadcast">其他事件(广播)</string>
     <string name="text_broadcast_action">广播Action</string>
     <string name="text_run_on_boot">开机时</string>

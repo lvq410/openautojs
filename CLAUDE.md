@@ -390,6 +390,22 @@ native crash（SIGSEGV 等）无法被 Java 的 `UncaughtExceptionHandler` 捕�
     app 模块的 `AutoJs.getInstance()`，故从这里暴露共享的截屏器）
   - `autojs/src/main/assets/init.js`：注册 `recorder` 模块
 
+### 内置远程同步服务（替代 ES 文件浏览器 FTP 与旧 VS Code DevPlugin）
+
+- **背景**: PC 端 `AutoxScripts` 的 Debugger 过去依赖手机上打开 ES 文件浏览器启动 FTP 服务才能同步代码/配置和拉取图片素材；同时侧边栏原有的【连接电脑】【打开USB调试】（`DevPlugin`，面向 VS Code 插件）从不使用。
+- **实现**:
+  - 移除侧边栏 `ConnectComputerSwitch`、`USBDebugSwitch` 及 `org.autojs.autojs.devplugin` 包，在侧边栏「服务」组新增 **【远程同步服务】**（`HttpSyncService` 前台服务，`NOTIFICATION_ID = 3`，默认端口 `8090`，可在设置页修改，随 `MainActivity.onCreate` 自动恢复）。
+  - **多网卡 IP 清单展示**: `WifiTool.getAllIpv4Addresses()` 枚举所有已启用非回环、非蜂窝网卡的 IPv4（自动标注 `WiFi`、`热点`、`USB`、`代理(tun/wg/...)`），在开关下方多行实时展示 `标签 IP:端口`，方便多手机（局域网或内网穿透）连同一台电脑时定位地址。
+  - **HTTP 接口**（`HttpSyncServer`，纯 `ServerSocket` 实现，支持 HTTP/1.1 Keep-Alive 与流式原子写）：
+    - `GET /info`：返回 `deviceType`（`Brand_Model`）、`scriptDir`、全网卡 `ips`、运行中脚本清单
+    - `GET /list?dir=...`：列出目录文件并直接在手机端计算 `md5`、`size`、`mtime`（省去旧 FTP 方案比对图片时的双倍下载）
+    - `GET /file?path=...`、`PUT /file?path=...`（写同目录隐藏 `.tmp` 后原子重命名覆盖）、`DELETE /file?path=...`
+    - `GET /debug-server` & `POST /debug-server`：读写 `<scriptDir>/debug_server_conf.json`
+    - `POST /script/run?path=...&restart=true` & `POST /script/stop[?path=...]`：远程启动/重启/停止手机脚本（后台线程直接调 `ScriptEngineService.execute`，避开 `Scripts.run` 在无 Looper 线程弹 Toast 崩溃的坑）
+- **文件**:
+  - `app/.../sync/{HttpSyncService,HttpSyncServer}.java`
+  - `app/.../tool/WifiTool.java`、`Pref.java`、`preferences.xml`、`SettingsActivity.java`、`strings.xml`、`DrawerPage.kt`、`MainActivity.kt`、`AutoJs.java`、`AndroidManifest.xml`
+
 ### androidx.core 降级到 1.8.0（修复老设备上元素查找死锁）
 
 - **现象**: 在 Android 9 的老设备（实测小米 Max 3）上，几乎所有无障碍元素查找都会**永久卡死**：

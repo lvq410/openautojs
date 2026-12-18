@@ -279,6 +279,37 @@ public class Pref {
         def().edit().putInt(getString(R.string.key_vnc_slice_count), count).apply();
     }
 
+    // ==================== HTTP 远程同步服务配置 ====================
+
+    /** 远程同步服务开关。随 MainActivity 启动自动恢复 */
+    public static boolean isHttpSyncServerEnabled() {
+        return def().getBoolean(getString(R.string.key_http_sync_server), false);
+    }
+
+    public static void setHttpSyncServerEnabled(boolean enabled) {
+        def().edit().putBoolean(getString(R.string.key_http_sync_server), enabled).apply();
+    }
+
+    /**
+     * 远程同步服务监听端口，默认 8090。
+     * 与 {@link #getVncPort()} 一样按 String 读写，兼容设置页的 EditTextPreference。
+     */
+    public static int getHttpSyncPort() {
+        String value = def().getString(getString(R.string.key_http_sync_port), null);
+        if (value == null) {
+            return 8090;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return 8090;
+        }
+    }
+
+    public static void setHttpSyncPort(int port) {
+        def().edit().putString(getString(R.string.key_http_sync_port), String.valueOf(port)).apply();
+    }
+
     public static void setCode(String value) {
         def().edit().putString("user_code", value).apply();
     }

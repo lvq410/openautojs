@@ -75,6 +75,21 @@
             android:title="@string/text_vnc_jpeg_quality"/>
     </PreferenceCategory>
 
+    <!--
+        HTTP 远程同步服务设置（替代原先 ES 文件浏览器 FTP + VS Code DevPlugin）。
+        开关在侧边栏抽屉里，这里配置监听端口。
+    -->
+    <PreferenceCategory
+        android:layout="@layout/preference_category_custom"
+        android:title="@string/text_http_sync_settings">
+
+        <EditTextPreference
+            android:key="@string/key_http_sync_port"
+            android:layout="@layout/preference_custom"
+            android:summary="@string/summary_http_sync_port"
+            android:title="@string/text_http_sync_port"/>
+    </PreferenceCategory>
+
     <PreferenceCategory
         android:layout="@layout/preference_category_custom"
         android:title="@string/text_edit">
